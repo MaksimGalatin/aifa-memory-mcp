@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Conformance checks against the live hosted server — what anyone can verify from outside.
 
-Without a key (always run): the server answers initialize / tools/list, names itself, lists 19 tools, refuses every
+Without a key (always run): the server answers initialize / tools/list, names itself, lists 20 tools, refuses every
 tools/call with Unauthorized, and lists no tool that takes an email or user id.
 With a key in AIFA_MCP_KEY (your own account; nothing is bought or paid): a secret-looking value written with
 memory_write comes back masked, a command-like text is not stored, returned memory is fenced with a 32-hex marker.
@@ -50,7 +50,7 @@ check("initialize without a key", st == 200 and info.get("name") == "aifa-memory
 st, tl = rpc("tools/list")
 tools = (tl or {}).get("result", {}).get("tools", [])
 tool_names = {t.get("name") for t in tools if isinstance(t, dict)}
-check("tools/list without a key lists >= 19 tools inc. wake_up, forget_receipts & family_hearth", len(tools) >= 19 and {"memory_wake_up", "memory_forget", "memory_forget_receipts", "family_hearth"}.issubset(tool_names), f"count={len(tools)}")
+check("tools/list without a key lists >= 20 tools inc. wake_up, forget_receipts & family_hearth", len(tools) >= 20 and {"memory_wake_up", "memory_forget", "memory_forget_receipts", "family_hearth"}.issubset(tool_names), f"count={len(tools)}")
 props = {p for t in tools for p in (t.get("inputSchema", {}).get("properties") or {})}
 check("no tool takes an email or user id", not ({"email", "user_id", "userId", "account"} & props), ", ".join(sorted(props & {"email", "user_id", "userId", "account"})))
 st, call = rpc("tools/call", {"name": "memory_recent", "arguments": {}})
