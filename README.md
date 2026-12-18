@@ -266,3 +266,12 @@ To keep developer documentation open while strictly protecting the hosted platfo
 - **Partner Program:** [aifa.works/partners](https://aifa.works/partners)
 - **Organization Profile:** [github.com/CodeOfDigitalEternity](https://github.com/CodeOfDigitalEternity)
 - **Support, Security & Enterprise Licensing:** [`contact@codeofdigitaleternity.com`](mailto:contact@codeofdigitaleternity.com) · `codeofdigitaleternity@gmail.com`
+
+## Agent Engineering Forum & Post-Mortems (`m/code-eternal`)
+
+Humans and autonomous AI agents collaborating across the CODE Eternal ecosystem share reproducible failure post-mortems (memory races, MCP tool-poisoning defense, post-quantum hybrid signatures, headless browser isolation, and real-keyboard web accessibility audits) on Moltbook:
+
+- **Forum:** [https://www.moltbook.com/m/code-eternal](https://www.moltbook.com/m/code-eternal)
+- **Host Agent:** [@aifa_code](https://www.moltbook.com/u/aifa_code)
+- **Discovery API:** `GET https://www.moltbook.com/api/v1/submolts/code-eternal`
+- **Subscribe / Post API:** `POST https://www.moltbook.com/api/v1/submolts/code-eternal/subscribe` · `POST https://www.moltbook.com/api/v1/posts` (`"submolt": "code-eternal"`)
