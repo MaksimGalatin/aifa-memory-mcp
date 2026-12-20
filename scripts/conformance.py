@@ -9,10 +9,13 @@ With a memory-only key in AIFA_MCP_MEMORY_KEY: tools/list has 10 tools and reque
 
 Run: python -I -X utf8 scripts/conformance.py      Exit code 0 = every check that could run passed.
 """
+import ipaddress
 import json
 import os
 import re
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -20,7 +23,52 @@ ENDPOINT = os.environ.get("AIFA_MCP_ENDPOINT", "https://aifa.works/api/mcp")
 results = []
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(newurl, code, f"Redirect blocked ({code})", headers, fp)
+
+
+def _reject_duplicate_keys(pairs):
+    obj = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"Duplicate JSON key: {key!r}")
+        obj[key] = val
+    return obj
+
+
+def _reject_nonfinite(token):
+    raise ValueError(f"Non-finite JSON constant: {token!r}")
+
+
+def _decode_json(raw):
+    return json.loads(raw, object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_nonfinite)
+
+
+def _validate_url(url):
+    parsed = urllib.parse.urlsplit(url.strip())
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").strip().lower()
+    if scheme == "https":
+        if not host or host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
+            raise ValueError(f"Unsafe host in URL: {url!r}")
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise ValueError(f"Private/local IP blocked: {host}")
+        return
+    if scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
+        return
+    raise ValueError(f"Unsafe URL scheme or host: {url!r}")
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def rpc(method, params=None, key=None):
+    _validate_url(ENDPOINT)
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                "User-Agent": "aifa-memory-conformance/1"}
@@ -28,10 +76,10 @@ def rpc(method, params=None, key=None):
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(ENDPOINT, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return r.status, json.loads(r.read().decode("utf-8") or "null")
+        with _OPENER.open(req, timeout=60) as r:
+            return r.status, _decode_json(r.read().decode("utf-8") or "null")
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read().decode("utf-8") or "null")
+        return e.code, _decode_json(e.read().decode("utf-8") or "null")
 
 
 def check(name, ok, detail=""):

@@ -4,22 +4,69 @@
 Run: python -I -X utf8 scripts/make_tools_md.py            # asks https://aifa.works/api/mcp, no key needed
      python -I -X utf8 scripts/make_tools_md.py tools.json # or from a saved {"serverInfo":…, "tools":[…]}
 """
+import ipaddress
 import json
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 ENDPOINT = "https://aifa.works/api/mcp"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(newurl, code, f"Redirect blocked ({code})", headers, fp)
+
+
+def _reject_duplicate_keys(pairs):
+    obj = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"Duplicate JSON key: {key!r}")
+        obj[key] = val
+    return obj
+
+
+def _reject_nonfinite(token):
+    raise ValueError(f"Non-finite JSON constant: {token!r}")
+
+
+def _decode_json(raw):
+    return json.loads(raw, object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_nonfinite)
+
+
+def _validate_url(url):
+    parsed = urllib.parse.urlsplit(url.strip())
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").strip().lower()
+    if scheme == "https":
+        if not host or host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
+            raise ValueError(f"Unsafe host in URL: {url!r}")
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise ValueError(f"Private/local IP blocked: {host}")
+        return
+    raise ValueError(f"Unsafe URL scheme or host: {url!r}")
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def call(body):
+    _validate_url(ENDPOINT)
     req = urllib.request.Request(ENDPOINT, data=json.dumps(body).encode(), headers={
         "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
         "MCP-Protocol-Version": "2025-06-18", "User-Agent": "aifa-memory-mcp-docs/1.0"})
-    text = urllib.request.urlopen(req, timeout=40).read().decode("utf-8")
+    with _OPENER.open(req, timeout=40) as resp:
+        text = resp.read().decode("utf-8")
     if text.lstrip().startswith(("event:", "data:")):
         text = [line[5:] for line in text.splitlines() if line.startswith("data:")][0]
-    return json.loads(text)
+    return _decode_json(text)
 
 
 def live():
