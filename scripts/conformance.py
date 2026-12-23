@@ -22,6 +22,26 @@ import uuid
 ENDPOINT = os.environ.get("AIFA_MCP_ENDPOINT", "https://aifa.works/api/mcp")
 results = []
 
+# Настоящий ключ уходит только сюда. Адрес можно сменить переменной окружения или параметром, и раньше ключ
+# отправлялся туда же — любому, кто подсунет свой адрес.
+KEY_HOSTS = ("aifa.works", "www.aifa.works", "codeofdigitaleternity.com", "aifa.digital", "radiocode.space")
+
+
+def key_may_go_to(url):
+    """Только https к нашему сайту на обычном порту, без логина в адресе; для разработки — этот компьютер."""
+    u = urllib.parse.urlsplit(url.strip())
+    host = (u.hostname or "").lower()
+    if u.username or u.password:
+        return False
+    if u.scheme.lower() == "https":
+        return host in KEY_HOSTS and u.port in (None, 443)
+    return u.scheme.lower() == "http" and host in ("127.0.0.1", "localhost", "::1")
+
+
+if (os.environ.get("AIFA_MCP_KEY") or os.environ.get("AIFA_MCP_MEMORY_KEY")) and not key_may_go_to(ENDPOINT):
+    print("STOP: the key was not sent, AIFA_MCP_ENDPOINT is not an AIfa server. Unset the key or the endpoint.", file=sys.stderr)
+    sys.exit(2)
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -66,13 +86,15 @@ def _validate_url(url):
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
+FORGED = "amcp_forged.key"      # выдуманный ключ для проверки отказа
+
 
 def rpc(method, params=None, key=None):
     _validate_url(ENDPOINT)
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                "User-Agent": "aifa-memory-conformance/1"}
-    if key:
+    if key and (key_may_go_to(ENDPOINT) or key == FORGED):
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(ENDPOINT, data=body, headers=headers, method="POST")
     try:
@@ -103,7 +125,7 @@ props = {p for t in tools for p in (t.get("inputSchema", {}).get("properties") o
 check("no tool takes an email or user id", not ({"email", "user_id", "userId", "account"} & props), ", ".join(sorted(props & {"email", "user_id", "userId", "account"})))
 st, call = rpc("tools/call", {"name": "memory_recent", "arguments": {}})
 check("tools/call without a key is refused", st == 401 or "Unauthorized" in json.dumps(call), f"HTTP {st}")
-st, call = rpc("tools/call", {"name": "memory_recent", "arguments": {}}, key="amcp_forged.key")
+st, call = rpc("tools/call", {"name": "memory_recent", "arguments": {}}, key=FORGED)
 check("a forged key is refused", st == 401 or "Unauthorized" in json.dumps(call), f"HTTP {st}")
 
 # --- with a full key ---------------------------------------------------------

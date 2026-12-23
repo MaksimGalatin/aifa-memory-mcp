@@ -24,6 +24,21 @@ from typing import Any
 
 DEFAULT_URL = "https://aifa.works/api/mcp"
 
+# Настоящий ключ уходит только сюда. Адрес можно сменить переменной окружения или параметром, и раньше ключ
+# отправлялся туда же — любому, кто подсунет свой адрес.
+KEY_HOSTS = ("aifa.works", "www.aifa.works", "codeofdigitaleternity.com", "aifa.digital", "radiocode.space")
+
+
+def key_may_go_to(url: str) -> bool:
+    """Только https к нашему сайту на обычном порту, без логина в адресе; для разработки — этот компьютер."""
+    u = urllib.parse.urlsplit(url.strip())
+    host = (u.hostname or "").lower()
+    if u.username or u.password:
+        return False
+    if u.scheme.lower() == "https":
+        return host in KEY_HOSTS and u.port in (None, 443)
+    return u.scheme.lower() == "http" and host in ("127.0.0.1", "localhost", "::1")
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -94,6 +109,8 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
 def run_doctor(url: str = DEFAULT_URL, api_key: str = "") -> dict[str, Any]:
     hdrs: dict[str, str] = {}
     if api_key:
+        if not key_may_go_to(url):
+            raise ValueError("The key was not sent: this address is not an AIfa server. Remove --url / AIFA_MCP_URL or run without a key.")
         hdrs["Authorization"] = f"Bearer {api_key}"
 
     checks: list[dict[str, Any]] = []
@@ -178,8 +195,9 @@ def run_doctor(url: str = DEFAULT_URL, api_key: str = "") -> dict[str, Any]:
     return {"ok": all_ok, "url": url, "checks": checks}
 
 
-def print_client_configs(url: str, api_key: str) -> None:
-    k = api_key or "<YOUR_AIFA_KEY>"
+def print_client_configs(url: str) -> None:
+    """Готовые настройки с пустым местом для ключа: напечатанный ключ остаётся в истории терминала и на снимках экрана."""
+    k = "<YOUR_AIFA_KEY>"
     print("\n--- Ready-to-paste MCP client configs (10 clients) ---")
     print(f"1) Claude Code:\n   claude mcp add --transport http aifa-memory {url} --header \"Authorization: Bearer {k}\"\n")
     print("2) Cursor (~/.cursor/mcp.json):\n" + json.dumps({"mcpServers": {"aifa-memory": {"url": url, "headers": {"Authorization": f"Bearer {k}"}}}}, indent=2))
@@ -201,7 +219,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--print-configs", action="store_true", help="Print configs for 7 MCP clients")
     args = parser.parse_args(argv)
 
-    report = run_doctor(url=args.url, api_key=args.key.strip())
+    try:
+        report = run_doctor(url=args.url, api_key=args.key.strip())
+    except ValueError as exc:
+        print(f"STOP: {exc}", file=sys.stderr)
+        return 2
     if args.as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
@@ -215,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
                 extra = f" tools={c['tools_count']} wake_up={c['has_wake_up']} forget={c['has_forget']}"
             print(f"  [{mark}] {c['check']} (HTTP {c['http']}, {c['ms']} ms){extra}")
         if args.print_configs:
-            print_client_configs(args.url, args.key.strip())
+            print_client_configs(args.url)
     return 0 if report["ok"] else 1
 
 
